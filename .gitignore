@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+firebase-applet-config.json
+firebase-applet-config.local.json
+!firebase-applet-config.example.json
+firebase-debug*.log
+.firebase/
+storage/

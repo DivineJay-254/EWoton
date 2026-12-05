@@ -140,7 +140,6 @@ export const StorePage: React.FC = () => {
           paymentMethod,
           mpesaPhone: paymentMethod === 'mpesa' ? mpesaPhone : undefined,
           discountCode: appliedDiscount?.code,
-          discountPercent: appliedDiscount?.percentOff || 0,
           items: cart.map((c) => ({
             productId: c.product.id,
             title: c.product.title,

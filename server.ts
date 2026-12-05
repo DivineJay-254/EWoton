@@ -7,9 +7,46 @@ import { createServer as createViteServer } from 'vite';
 
 dotenv.config();
 
-const firebaseConfig = JSON.parse(
-  fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8')
-) as { projectId: string };
+interface ServerFirebaseConfig {
+  projectId: string;
+  firestoreDatabaseId: string;
+}
+
+function loadFirebaseConfig(): ServerFirebaseConfig {
+  const envProjectId = (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    ''
+  ).trim();
+  const envDbId = (
+    process.env.FIRESTORE_DATABASE_ID ||
+    process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ||
+    ''
+  ).trim();
+
+  if (envProjectId) {
+    return {
+      projectId: envProjectId,
+      firestoreDatabaseId: envDbId || '(default)',
+    };
+  }
+
+  const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+  if (fs.existsSync(configPath)) {
+    const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as Partial<ServerFirebaseConfig>;
+    return {
+      projectId: String(parsed.projectId || '').trim(),
+      firestoreDatabaseId: String(parsed.firestoreDatabaseId || '(default)').trim() || '(default)',
+    };
+  }
+
+  return {
+    projectId: '',
+    firestoreDatabaseId: '(default)',
+  };
+}
+
+const firebaseConfig = loadFirebaseConfig();
 
 const PORT = 3000;
 const ROOT_DIR = process.cwd();
@@ -175,6 +212,9 @@ async function verifyFirebaseBearer(token: string): Promise<VerifiedFirebaseUser
     email_verified?: boolean;
   };
 
+  if (!firebaseConfig.projectId) {
+    throw new Error('Firebase project configuration missing');
+  }
   if (header.alg !== 'RS256' || !header.kid) throw new Error('Invalid token algorithm');
   if (payload.aud !== firebaseConfig.projectId) throw new Error('Token audience mismatch');
   if (payload.iss !== `https://securetoken.google.com/${firebaseConfig.projectId}`) {
@@ -202,28 +242,103 @@ async function verifyFirebaseBearer(token: string): Promise<VerifiedFirebaseUser
   };
 }
 
-interface AuthenticatedRequest extends Request {
-  firebaseUser?: VerifiedFirebaseUser;
+type StaffRole = 'super_admin' | 'artist_editor' | 'manager' | 'analyst';
+const VALID_STAFF_ROLES: StaffRole[] = ['super_admin', 'artist_editor', 'manager', 'analyst'];
+
+interface FirestoreRestDoc {
+  fields?: Record<
+    string,
+    {
+      stringValue?: string;
+      booleanValue?: boolean;
+      integerValue?: string;
+      doubleValue?: number;
+      mapValue?: {
+        fields?: Record<string, { integerValue?: string; doubleValue?: number; stringValue?: string }>;
+      };
+    }
+  >;
 }
 
-async function requireStaffAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
-  try {
-    const authHeader = req.headers.authorization || '';
-    if (!authHeader.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Authentication required' });
-      return;
-    }
-    const token = authHeader.slice(7).trim();
-    const verified = await verifyFirebaseBearer(token);
-    if (!verified.email_verified) {
-      res.status(403).json({ error: 'Verified email required' });
-      return;
-    }
-    req.firebaseUser = verified;
-    next();
-  } catch (err) {
-    res.status(401).json({ error: err instanceof Error ? err.message : 'Invalid token' });
+async function fetchFirestoreDocument(
+  collectionPath: string,
+  docId: string,
+  bearerToken?: string
+): Promise<FirestoreRestDoc | null> {
+  if (!firebaseConfig.projectId) return null;
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(
+    firebaseConfig.firestoreDatabaseId || '(default)'
+  )}/documents/${collectionPath}/${encodeURIComponent(docId)}`;
+
+  const headers: Record<string, string> = {};
+  if (bearerToken) {
+    headers.Authorization = `Bearer ${bearerToken}`;
   }
+  const resp = await fetch(url, { headers });
+  if (!resp.ok) return null;
+  return (await resp.json()) as FirestoreRestDoc;
+}
+
+const staffRoleCache = new Map<string, { role: StaffRole; expiresAt: number }>();
+
+async function resolveStaffRole(
+  user: VerifiedFirebaseUser,
+  idToken: string
+): Promise<StaffRole | null> {
+  if (user.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
+    return 'super_admin';
+  }
+
+  const cached = staffRoleCache.get(user.uid);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.role;
+  }
+
+  const adminDoc = await fetchFirestoreDocument('admins', user.uid, idToken);
+  const roleVal = adminDoc?.fields?.role?.stringValue as StaffRole | undefined;
+  if (roleVal && VALID_STAFF_ROLES.includes(roleVal)) {
+    staffRoleCache.set(user.uid, { role: roleVal, expiresAt: Date.now() + 60 * 1000 });
+    return roleVal;
+  }
+
+  return null;
+}
+
+interface AuthenticatedRequest extends Request {
+  firebaseUser?: VerifiedFirebaseUser & { role: StaffRole };
+}
+
+function requireStaffRoles(allowedRoles: StaffRole[] = VALID_STAFF_ROLES) {
+  return async (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const authHeader = req.headers.authorization || '';
+      if (!authHeader.startsWith('Bearer ')) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      const token = authHeader.slice(7).trim();
+      const verified = await verifyFirebaseBearer(token);
+      if (!verified.email_verified) {
+        res.status(403).json({ error: 'Verified email required' });
+        return;
+      }
+      const role = await resolveStaffRole(verified, token);
+      if (!role || !allowedRoles.includes(role)) {
+        res.status(403).json({ error: 'Authorized EWOTON staff role required' });
+        return;
+      }
+      req.firebaseUser = { ...verified, role };
+      next();
+    } catch (err) {
+      res.status(401).json({ error: err instanceof Error ? err.message : 'Invalid token' });
+    }
+  };
 }
 
 function getGatewayStatus() {
@@ -266,6 +381,10 @@ async function startServer() {
 
   // Serve uploaded editorial/product images safely from PUBLIC_MEDIA_DIR
   app.use('/media', express.static(PUBLIC_MEDIA_DIR, { maxAge: '7d' }));
+
+  app.get('/favicon.ico', (_req, res) => {
+    res.redirect(301, '/favicon.svg');
+  });
 
   // ---------------------------------------------------------
   // SEO: Dynamic XML Sitemap & Robots.txt
@@ -609,23 +728,89 @@ async function startServer() {
         return;
       }
 
-      const sanitizedItems: LedgerOrderItem[] = items.map((item) => ({
-        productId: safeId(item.productId),
-        title: String(item.title || '').slice(0, 180),
-        editionType: String(item.editionType || 'single_mp3').slice(0, 64),
-        assetKey: safeId(item.assetKey),
-        unitPrice: Math.max(0, Number(item.unitPrice) || 0),
-        quantity: Math.max(1, Math.min(10, Math.floor(Number(item.quantity) || 1))),
-        downloadLimit: Math.max(1, Math.min(50, Math.floor(Number(item.downloadLimit) || 5))),
-      }));
+      const sanitizedItems: LedgerOrderItem[] = await Promise.all(
+        items.map(async (item) => {
+          const cleanProductId = safeId(item.productId);
+          let resolvedUnitPrice = Number.isFinite(Number(item.unitPrice))
+            ? Math.max(0, Number(item.unitPrice))
+            : 0;
+          let resolvedLimit = Math.max(1, Math.min(50, Math.floor(Number(item.downloadLimit) || 5)));
+
+          // Enforce authoritative catalog price and download limit when product exists in Firestore
+          const productDoc = await fetchFirestoreDocument('musicProducts', cleanProductId);
+          if (productDoc?.fields) {
+            const priceField = productDoc.fields.prices?.mapValue?.fields?.[currency];
+            const firestorePrice = Number(
+              priceField?.doubleValue ?? priceField?.integerValue ?? NaN
+            );
+            if (Number.isFinite(firestorePrice) && firestorePrice >= 0) {
+              resolvedUnitPrice = firestorePrice;
+            }
+            const firestoreLimit = Number(
+              productDoc.fields.downloadLimit?.integerValue ??
+                productDoc.fields.downloadLimit?.doubleValue ??
+                NaN
+            );
+            if (Number.isFinite(firestoreLimit) && firestoreLimit >= 1) {
+              resolvedLimit = Math.max(1, Math.min(50, Math.floor(firestoreLimit)));
+            }
+          }
+
+          return {
+            productId: cleanProductId,
+            title: String(item.title || '').slice(0, 180),
+            editionType: String(item.editionType || 'single_mp3').slice(0, 64),
+            assetKey: safeId(item.assetKey),
+            unitPrice: resolvedUnitPrice,
+            quantity: Math.max(1, Math.min(10, Math.floor(Number(item.quantity) || 1))),
+            downloadLimit: resolvedLimit,
+          };
+        })
+      );
+
+      // Never trust client-supplied discountPercent; validate discountCode server-side
+      let verifiedDiscountPercent = 0;
+      let normalizedDiscountCode: string | undefined;
+      if (discountCode && String(discountCode).trim().length > 0) {
+        normalizedDiscountCode = String(discountCode).trim().toUpperCase();
+        if (!/^[A-Z0-9_-]{2,40}$/.test(normalizedDiscountCode)) {
+          res.status(400).json({ error: 'Invalid discount code format' });
+          return;
+        }
+        const discountDoc = await fetchFirestoreDocument('discountCodes', normalizedDiscountCode);
+        const isActive = discountDoc?.fields?.active?.booleanValue === true;
+        const maxRedemptions = Number(
+          discountDoc?.fields?.maxRedemptions?.integerValue ??
+            discountDoc?.fields?.maxRedemptions?.doubleValue ??
+            0
+        );
+        const redemptions = Number(
+          discountDoc?.fields?.redemptions?.integerValue ??
+            discountDoc?.fields?.redemptions?.doubleValue ??
+            0
+        );
+        const pctRaw = Number(
+          discountDoc?.fields?.percentOff?.integerValue ??
+            discountDoc?.fields?.percentOff?.doubleValue ??
+            0
+        );
+
+        if (!discountDoc || !isActive || (maxRedemptions > 0 && redemptions >= maxRedemptions)) {
+          res.status(400).json({ error: 'Discount code is invalid or inactive' });
+          return;
+        }
+        verifiedDiscountPercent = Math.max(0, Math.min(90, pctRaw));
+      } else if (Number(discountPercent) > 0) {
+        res.status(400).json({ error: 'Valid discount code required for discount' });
+        return;
+      }
 
       const subtotal = sanitizedItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
-      const safePct = Math.max(0, Math.min(90, Number(discountPercent) || 0));
-      const discountAmount = Math.round((subtotal * safePct) / 100);
+      const discountAmount = Math.round((subtotal * verifiedDiscountPercent) / 100);
       const totalAmount = Math.max(0, subtotal - discountAmount);
 
       const orderId = `ord_${crypto.randomBytes(8).toString('hex')}`;
-      const orderCode = `EWO-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const orderCode = `EWO-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
       const nowIso = new Date().toISOString();
       const gateways = getGatewayStatus();
       const baseUrl = getAppBaseUrl(req);
@@ -731,7 +916,11 @@ async function startServer() {
               PartyA: msisdn,
               PartyB: shortcode,
               PhoneNumber: msisdn,
-              CallBackURL: `${baseUrl}/api/payments/webhook/mpesa`,
+              CallBackURL: process.env.MPESA_WEBHOOK_SECRET
+                ? `${baseUrl}/api/payments/webhook/mpesa?token=${encodeURIComponent(
+                    process.env.MPESA_WEBHOOK_SECRET
+                  )}`
+                : `${baseUrl}/api/payments/webhook/mpesa`,
               AccountReference: orderCode,
               TransactionDesc: 'EWOTON Digital Music',
             }),
@@ -754,7 +943,7 @@ async function startServer() {
         subtotal,
         discountAmount,
         totalAmount,
-        discountCode: discountCode ? String(discountCode).toUpperCase().slice(0, 40) : undefined,
+        discountCode: normalizedDiscountCode,
         items: sanitizedItems,
         paymentMethod,
         paymentStatus: 'pending',
@@ -952,14 +1141,34 @@ async function startServer() {
     }
 
     if (provider === 'mpesa') {
+      const mpesaWebhookSecret = process.env.MPESA_WEBHOOK_SECRET;
+      if (mpesaWebhookSecret) {
+        const providedSecret = String(
+          req.query.token || req.headers['x-mpesa-webhook-secret'] || ''
+        );
+        const expectedBuf = crypto.createHash('sha256').update(mpesaWebhookSecret).digest();
+        const providedBuf = crypto.createHash('sha256').update(providedSecret).digest();
+        if (!providedSecret || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+          res.status(401).json({ error: 'Invalid M-Pesa webhook token' });
+          return;
+        }
+      } else if (!getGatewayStatus().mpesa) {
+        res.status(401).json({ error: 'M-Pesa gateway is not configured' });
+        return;
+      }
+
       const stkCallback = (req.body as { Body?: { stkCallback?: { CheckoutRequestID?: string; ResultCode?: number } } })
         ?.Body?.stkCallback;
       if (stkCallback?.CheckoutRequestID && stkCallback.ResultCode === 0) {
         const ledger = loadLedger();
-        const order = ledger.orders.find((o) => o.providerRef === stkCallback.CheckoutRequestID);
+        const order = ledger.orders.find(
+          (o) =>
+            o.providerRef === stkCallback.CheckoutRequestID &&
+            o.paymentMethod === 'mpesa' &&
+            !o.isTestOrder
+        );
         if (order && order.paymentStatus !== 'paid') {
           order.paymentStatus = 'paid';
-          order.isTestOrder = false;
           order.updatedAt = new Date().toISOString();
           saveLedger(ledger);
         }
@@ -1118,169 +1327,193 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------
-  // Protected Admin API Endpoints (Firebase ID Token Verified)
+  // Protected Admin API Endpoints (Firebase ID Token + Staff RBAC Verified)
   // ---------------------------------------------------------
-  app.get('/api/admin/commerce-summary', requireStaffAuth, (_req, res) => {
-    const ledger = loadLedger();
-    res.json({
-      orders: ledger.orders,
-      entitlements: ledger.entitlements,
-      downloadLogs: ledger.downloadLogs,
-      uploadedAssets: ledger.uploadedAssets,
-      gateways: getGatewayStatus(),
-    });
-  });
-
-  app.post('/api/admin/upload-audio', requireStaffAuth, (req: AuthenticatedRequest, res) => {
-    try {
-      const { assetKey, format, base64Data } = req.body as {
-        assetKey?: string;
-        format?: 'mp3' | 'wav';
-        base64Data?: string;
-      };
-      const cleanKey = safeId(assetKey);
-      const fmt: 'mp3' | 'wav' = format === 'wav' ? 'wav' : 'mp3';
-      if (!base64Data || typeof base64Data !== 'string') {
-        res.status(400).json({ error: 'Audio file data required' });
-        return;
-      }
-      const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
-      const buf = Buffer.from(cleanBase64, 'base64');
-      if (buf.length === 0 || buf.length > 12 * 1024 * 1024) {
-        res.status(400).json({ error: 'Audio file must be between 1 byte and 12MB' });
-        return;
-      }
-
-      const filename = `${cleanKey}_${Date.now()}.${fmt}`;
-      const destPath = path.resolve(PRIVATE_AUDIO_DIR, filename);
-      if (!destPath.startsWith(PRIVATE_AUDIO_DIR + path.sep)) {
-        res.status(400).json({ error: 'Invalid storage path' });
-        return;
-      }
-      fs.writeFileSync(destPath, buf);
-
+  app.get(
+    '/api/admin/commerce-summary',
+    requireStaffRoles(['super_admin', 'artist_editor', 'manager', 'analyst']),
+    (_req, res) => {
       const ledger = loadLedger();
-      const existingList = (ledger.uploadedAssets[cleanKey] || []).filter((a) => a.format !== fmt);
-      existingList.push({
-        filename,
-        format: fmt,
-        sizeBytes: buf.length,
-        uploadedAt: new Date().toISOString(),
-      });
-      ledger.uploadedAssets[cleanKey] = existingList;
-      saveLedger(ledger);
-
       res.json({
-        success: true,
-        assetKey: cleanKey,
-        format: fmt,
-        sizeBytes: buf.length,
-        uploadedBy: req.firebaseUser?.email || BOOTSTRAP_ADMIN_EMAIL,
+        orders: ledger.orders,
+        entitlements: ledger.entitlements,
+        downloadLogs: ledger.downloadLogs,
+        uploadedAssets: ledger.uploadedAssets,
+        gateways: getGatewayStatus(),
       });
-    } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Upload failed' });
     }
-  });
+  );
 
-  app.post('/api/admin/upload-media', requireStaffAuth, (req, res) => {
-    try {
-      const { slug, mimeType, base64Data } = req.body as {
-        slug?: string;
-        mimeType?: string;
-        base64Data?: string;
-      };
-      const cleanSlug = safeId(slug || `media_${Date.now()}`);
-      const allowedMimes: Record<string, string> = {
-        'image/jpeg': 'jpg',
-        'image/png': 'png',
-        'image/webp': 'webp',
-      };
-      const ext = mimeType ? allowedMimes[mimeType] : undefined;
-      if (!ext || !base64Data) {
-        res.status(400).json({ error: 'Supported image types: JPEG, PNG, WEBP' });
-        return;
-      }
-      const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
-      const buf = Buffer.from(cleanBase64, 'base64');
-      if (buf.length === 0 || buf.length > 8 * 1024 * 1024) {
-        res.status(400).json({ error: 'Image must be under 8MB' });
-        return;
-      }
-      const filename = `${cleanSlug}_${Date.now()}.${ext}`;
-      const destPath = path.resolve(PUBLIC_MEDIA_DIR, filename);
-      if (!destPath.startsWith(PUBLIC_MEDIA_DIR + path.sep)) {
-        res.status(400).json({ error: 'Invalid media path' });
-        return;
-      }
-      fs.writeFileSync(destPath, buf);
-      res.json({ url: `/media/${filename}` });
-    } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Media upload failed' });
-    }
-  });
-
-  app.post('/api/admin/refund', requireStaffAuth, async (req, res) => {
-    try {
-      const { orderCode } = req.body as { orderCode?: string };
-      const cleanCode = safeId(orderCode);
-      const ledger = loadLedger();
-      const order = ledger.orders.find((o) => o.orderCode === cleanCode);
-      if (!order) {
-        res.status(404).json({ error: 'Order not found' });
-        return;
-      }
-      if (order.paymentStatus !== 'paid') {
-        res.status(400).json({ error: 'Only paid orders can be refunded' });
-        return;
-      }
-
-      // Live Paystack refund if live order & secret configured
-      if (!order.isTestOrder && order.paymentMethod === 'card_paystack' && process.env.PAYSTACK_SECRET_KEY) {
-        await fetch('https://api.paystack.co/refund', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ transaction: order.providerRef }),
-        });
-      }
-
-      order.paymentStatus = 'refunded';
-      order.updatedAt = new Date().toISOString();
-      ledger.entitlements.forEach((e) => {
-        if (e.orderCode === order.orderCode) {
-          e.active = false;
+  app.post(
+    '/api/admin/upload-audio',
+    requireStaffRoles(['super_admin', 'artist_editor', 'manager']),
+    (req: AuthenticatedRequest, res) => {
+      try {
+        const { assetKey, format, base64Data } = req.body as {
+          assetKey?: string;
+          format?: 'mp3' | 'wav';
+          base64Data?: string;
+        };
+        const cleanKey = safeId(assetKey);
+        const fmt: 'mp3' | 'wav' = format === 'wav' ? 'wav' : 'mp3';
+        if (!base64Data || typeof base64Data !== 'string') {
+          res.status(400).json({ error: 'Audio file data required' });
+          return;
         }
-      });
-      saveLedger(ledger);
-      res.json({ refunded: true, order });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Refund failed' });
-    }
-  });
+        const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+        const buf = Buffer.from(cleanBase64, 'base64');
+        if (buf.length === 0 || buf.length > 12 * 1024 * 1024) {
+          res.status(400).json({ error: 'Audio file must be between 1 byte and 12MB' });
+          return;
+        }
 
-  app.get('/api/admin/orders/export', requireStaffAuth, (_req, res) => {
-    const ledger = loadLedger();
-    const header = 'orderCode,customerName,customerEmail,currency,totalAmount,netAmount,paymentMethod,paymentStatus,isTestOrder,createdAt';
-    const rows = ledger.orders.map((o) =>
-      [
-        o.orderCode,
-        `"${o.customerName.replace(/"/g, '""')}"`,
-        o.customerEmail,
-        o.currency,
-        o.totalAmount,
-        o.netAmount,
-        o.paymentMethod,
-        o.paymentStatus,
-        o.isTestOrder,
-        o.createdAt,
-      ].join(',')
-    );
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', 'attachment; filename="ewoton-orders.csv"');
-    res.send([header, ...rows].join('\n'));
-  });
+        const filename = `${cleanKey}_${Date.now()}.${fmt}`;
+        const destPath = path.resolve(PRIVATE_AUDIO_DIR, filename);
+        if (!destPath.startsWith(PRIVATE_AUDIO_DIR + path.sep)) {
+          res.status(400).json({ error: 'Invalid storage path' });
+          return;
+        }
+        fs.writeFileSync(destPath, buf);
+
+        const ledger = loadLedger();
+        const existingList = (ledger.uploadedAssets[cleanKey] || []).filter((a) => a.format !== fmt);
+        existingList.push({
+          filename,
+          format: fmt,
+          sizeBytes: buf.length,
+          uploadedAt: new Date().toISOString(),
+        });
+        ledger.uploadedAssets[cleanKey] = existingList;
+        saveLedger(ledger);
+
+        res.json({
+          success: true,
+          assetKey: cleanKey,
+          format: fmt,
+          sizeBytes: buf.length,
+          uploadedBy: req.firebaseUser?.email || BOOTSTRAP_ADMIN_EMAIL,
+        });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Upload failed' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/upload-media',
+    requireStaffRoles(['super_admin', 'artist_editor', 'manager']),
+    (req, res) => {
+      try {
+        const { slug, mimeType, base64Data } = req.body as {
+          slug?: string;
+          mimeType?: string;
+          base64Data?: string;
+        };
+        const cleanSlug = safeId(slug || `media_${Date.now()}`);
+        const allowedMimes: Record<string, string> = {
+          'image/jpeg': 'jpg',
+          'image/png': 'png',
+          'image/webp': 'webp',
+        };
+        const ext = mimeType ? allowedMimes[mimeType] : undefined;
+        if (!ext || !base64Data) {
+          res.status(400).json({ error: 'Supported image types: JPEG, PNG, WEBP' });
+          return;
+        }
+        const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+        const buf = Buffer.from(cleanBase64, 'base64');
+        if (buf.length === 0 || buf.length > 8 * 1024 * 1024) {
+          res.status(400).json({ error: 'Image must be under 8MB' });
+          return;
+        }
+        const filename = `${cleanSlug}_${Date.now()}.${ext}`;
+        const destPath = path.resolve(PUBLIC_MEDIA_DIR, filename);
+        if (!destPath.startsWith(PUBLIC_MEDIA_DIR + path.sep)) {
+          res.status(400).json({ error: 'Invalid media path' });
+          return;
+        }
+        fs.writeFileSync(destPath, buf);
+        res.json({ url: `/media/${filename}` });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Media upload failed' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/refund',
+    requireStaffRoles(['super_admin', 'manager']),
+    async (req, res) => {
+      try {
+        const { orderCode } = req.body as { orderCode?: string };
+        const cleanCode = safeId(orderCode);
+        const ledger = loadLedger();
+        const order = ledger.orders.find((o) => o.orderCode === cleanCode);
+        if (!order) {
+          res.status(404).json({ error: 'Order not found' });
+          return;
+        }
+        if (order.paymentStatus !== 'paid') {
+          res.status(400).json({ error: 'Only paid orders can be refunded' });
+          return;
+        }
+
+        // Live Paystack refund if live order & secret configured
+        if (!order.isTestOrder && order.paymentMethod === 'card_paystack' && process.env.PAYSTACK_SECRET_KEY) {
+          await fetch('https://api.paystack.co/refund', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ transaction: order.providerRef }),
+          });
+        }
+
+        order.paymentStatus = 'refunded';
+        order.updatedAt = new Date().toISOString();
+        ledger.entitlements.forEach((e) => {
+          if (e.orderCode === order.orderCode) {
+            e.active = false;
+          }
+        });
+        saveLedger(ledger);
+        res.json({ refunded: true, order });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Refund failed' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/admin/orders/export',
+    requireStaffRoles(['super_admin', 'manager', 'analyst']),
+    (_req, res) => {
+      const ledger = loadLedger();
+      const sanitizeCsvCell = (val: string) => {
+        const safe = /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
+        return `"${safe.replace(/"/g, '""')}"`;
+      };
+      const header = 'orderCode,customerName,customerEmail,currency,totalAmount,netAmount,paymentMethod,paymentStatus,isTestOrder,createdAt';
+      const rows = ledger.orders.map((o) =>
+        [
+          o.orderCode,
+          sanitizeCsvCell(o.customerName),
+          sanitizeCsvCell(o.customerEmail),
+          o.currency,
+          o.totalAmount,
+          o.netAmount,
+          o.paymentMethod,
+          o.paymentStatus,
+          o.isTestOrder,
+          o.createdAt,
+        ].join(',')
+      );
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', 'attachment; filename="ewoton-orders.csv"');
+      res.send([header, ...rows].join('\n'));
+    }
+  );
 
   // ---------------------------------------------------------
   // Vite Middleware (dev) or Static Dist Serving (prod)
