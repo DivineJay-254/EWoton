@@ -1,0 +1,522 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated platform user with role-based permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "artist_editor", "manager", "analyst", "customer"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII record for user email and contact details.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "AdminRegistry": {
+      "title": "AdminRegistry",
+      "description": "Trusted admin role assignment entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "role": { "type": "string", "enum": ["super_admin", "artist_editor", "manager", "analyst"] },
+        "assignedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "assignedBy", "createdAt"]
+    },
+    "ArtistProfile": {
+      "title": "ArtistProfile",
+      "description": "Editable official artist identity, biography, and press kit details.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "country": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tagline": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "shortIntro": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "biography": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "philosophy": { "type": "string", "maxLength": 4000 },
+        "genres": { "type": "array" },
+        "youtubeChannelUrl": { "type": "string", "maxLength": 300 },
+        "pressKitUrl": { "type": "string", "maxLength": 500 },
+        "heroImageUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["draft", "preview", "scheduled", "published", "archived"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "country", "tagline", "shortIntro", "biography", "status", "updatedAt"]
+    },
+    "Release": {
+      "title": "Release",
+      "description": "Official EWOTON music release (Album, EP, or Single).",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "releaseType": { "type": "string", "enum": ["album", "ep", "single"] },
+        "releaseDate": { "type": "string", "maxLength": 64 },
+        "releaseYear": { "type": "number" },
+        "description": { "type": "string", "maxLength": 4000 },
+        "artworkUrl": { "type": "string", "maxLength": 500 },
+        "genre": { "type": "string", "maxLength": 120 },
+        "trackCountListed": { "type": "number" },
+        "durationText": { "type": "string", "maxLength": 64 },
+        "focusTrack": { "type": "string", "maxLength": 160 },
+        "trackIds": { "type": "array" },
+        "credits": { "type": "string", "maxLength": 2000 },
+        "streamingLinks": { "type": "object" },
+        "youtubeVideoId": { "type": "string", "maxLength": 64 },
+        "verificationFlag": { "type": "string", "maxLength": 500 },
+        "needsVerification": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "preview", "scheduled", "published", "archived"] },
+        "scheduledFor": { "type": "string", "maxLength": 64 },
+        "seoTitle": { "type": "string", "maxLength": 160 },
+        "seoDescription": { "type": "string", "maxLength": 320 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "title", "releaseType", "releaseYear", "status", "createdAt", "updatedAt"]
+    },
+    "Track": {
+      "title": "Track",
+      "description": "Canonical song entity linked to one or more releases without duplication.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "featuredArtists": { "type": "string", "maxLength": 200 },
+        "duration": { "type": "string", "maxLength": 24 },
+        "trackNumber": { "type": "number" },
+        "releaseIds": { "type": "array" },
+        "previewAudioUrl": { "type": "string", "maxLength": 500 },
+        "youtubeVideoId": { "type": "string", "maxLength": 64 },
+        "credits": { "type": "string", "maxLength": 1000 },
+        "needsVerification": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "preview", "scheduled", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "title", "releaseIds", "status", "createdAt", "updatedAt"]
+    },
+    "Collaboration": {
+      "title": "Collaboration",
+      "description": "External artist feature or collaboration kept distinct from solo catalogue.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "primaryArtist": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "creditLine": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "releaseYear": { "type": "number" },
+        "youtubeVideoId": { "type": "string", "maxLength": 64 },
+        "streamingLinks": { "type": "object" },
+        "needsVerification": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "preview", "scheduled", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "primaryArtist", "creditLine", "status", "createdAt", "updatedAt"]
+    },
+    "Video": {
+      "title": "Video",
+      "description": "Curated or synced YouTube video entry from @ewoton.",
+      "type": "object",
+      "properties": {
+        "youtubeVideoId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "enum": ["music_video", "lyric_video", "visualizer", "live_performance", "behind_the_scenes", "interview"] },
+        "description": { "type": "string", "maxLength": 3000 },
+        "thumbnailUrl": { "type": "string", "maxLength": 500 },
+        "publishedAt": { "type": "string", "maxLength": 64 },
+        "isOfficialRelease": { "type": "boolean" },
+        "linkedReleaseId": { "type": "string", "maxLength": 128 },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "preview", "scheduled", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["youtubeVideoId", "title", "category", "status", "createdAt", "updatedAt"]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "Live concert, tour stop, or festival appearance.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "date": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "venue": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "country": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ticketUrl": { "type": "string", "maxLength": 500 },
+        "eventPhase": { "type": "string", "enum": ["upcoming", "past"] },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["draft", "preview", "scheduled", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "date", "venue", "city", "country", "eventPhase", "status", "createdAt", "updatedAt"]
+    },
+    "GalleryItem": {
+      "title": "GalleryItem",
+      "description": "Editorial photograph or visual archive plate.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["portraits", "editorial", "studio", "stills", "live", "bts"] },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "caption": { "type": "string", "maxLength": 500 },
+        "photographerCredit": { "type": "string", "maxLength": 160 },
+        "aspectRatio": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["draft", "preview", "scheduled", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "imageUrl", "status", "createdAt", "updatedAt"]
+    },
+    "JournalPost": {
+      "title": "JournalPost",
+      "description": "Editorial journal story, announcement, or press update.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "enum": ["announcement", "release", "story", "interview", "collaboration", "career"] },
+        "excerpt": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "coverImageUrl": { "type": "string", "maxLength": 500 },
+        "publishedDate": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["draft", "preview", "scheduled", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "title", "category", "excerpt", "body", "status", "createdAt", "updatedAt"]
+    },
+    "MerchProduct": {
+      "title": "MerchProduct",
+      "description": "Physical merchandise product managed by administrators.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "priceKes": { "type": "number" },
+        "stockCount": { "type": "number" },
+        "variants": { "type": "array" },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["draft", "preview", "scheduled", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "priceKes", "stockCount", "status", "createdAt", "updatedAt"]
+    },
+    "MusicProduct": {
+      "title": "MusicProduct",
+      "description": "Digital music product linked to official releases with multi-currency pricing.",
+      "type": "object",
+      "properties": {
+        "releaseId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "editionType": { "type": "string", "enum": ["single_mp3", "premium_single", "ep", "full_album", "premium_bundle", "exclusive_collection"] },
+        "description": { "type": "string", "maxLength": 3000 },
+        "artworkUrl": { "type": "string", "maxLength": 500 },
+        "formats": { "type": "array" },
+        "prices": { "type": "object" },
+        "isSuggestedPrice": { "type": "boolean" },
+        "downloadLimit": { "type": "number" },
+        "previewTrackTitle": { "type": "string", "maxLength": 160 },
+        "assetKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["draft", "preview", "scheduled", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "editionType", "prices", "downloadLimit", "assetKey", "status", "createdAt", "updatedAt"]
+    },
+    "ShoppingCart": {
+      "title": "ShoppingCart",
+      "description": "Customer shopping cart scoped by uid.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currency": { "type": "string", "enum": ["KES", "USD", "GBP", "EUR"] },
+        "items": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "currency", "items", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Digital music and merchandise order record.",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "currency": { "type": "string", "enum": ["KES", "USD", "GBP", "EUR"] },
+        "subtotal": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "discountCode": { "type": "string", "maxLength": 64 },
+        "items": { "type": "array" },
+        "paymentMethod": { "type": "string", "enum": ["mpesa", "card_stripe", "card_paystack", "paypal"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "failed", "refunded"] },
+        "verificationProof": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderCode", "customerEmail", "customerName", "currency", "totalAmount", "items", "paymentMethod", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Payment gateway transaction reference and status.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "provider": { "type": "string", "enum": ["mpesa", "stripe", "paystack", "paypal"] },
+        "providerRef": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "currency": { "type": "string", "enum": ["KES", "USD", "GBP", "EUR"] },
+        "grossAmount": { "type": "number" },
+        "feeAmount": { "type": "number" },
+        "netAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "verified", "failed", "refunded"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "provider", "providerRef", "currency", "grossAmount", "status", "createdAt", "updatedAt"]
+    },
+    "PurchaseEntitlement": {
+      "title": "PurchaseEntitlement",
+      "description": "Authorized download entitlement unlocked only after payment verification.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderCode": { "type": "string", "minLength": 6, "maxLength": 64 },
+        "customerEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "assetKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "downloadsUsed": { "type": "number" },
+        "downloadLimit": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderCode", "customerEmail", "productId", "productTitle", "assetKey", "downloadsUsed", "downloadLimit", "active", "createdAt", "updatedAt"]
+    },
+    "DownloadLog": {
+      "title": "DownloadLog",
+      "description": "Audit log of digital audio file downloads.",
+      "type": "object",
+      "properties": {
+        "entitlementId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderCode": { "type": "string", "minLength": 6, "maxLength": 64 },
+        "format": { "type": "string", "enum": ["mp3", "wav"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entitlementId", "orderCode", "format", "createdAt"]
+    },
+    "DiscountCode": {
+      "title": "DiscountCode",
+      "description": "Promotional discount code configured by administrators.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
+        "percentOff": { "type": "number" },
+        "active": { "type": "boolean" },
+        "redemptions": { "type": "number" },
+        "maxRedemptions": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "percentOff", "active", "redemptions", "createdAt", "updatedAt"]
+    },
+    "CustomerRecord": {
+      "title": "CustomerRecord",
+      "description": "Customer profile for order history.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "orderCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "orderCount", "updatedAt"]
+    },
+    "Subscriber": {
+      "title": "Subscriber",
+      "description": "Fan mailing list subscriber with explicit consent flag.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "consent": { "type": "boolean" },
+        "source": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["subscribed", "unsubscribed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "consent", "status", "createdAt", "updatedAt"]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Booking, management, partnership, press, or general enquiry.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["booking", "management", "brand_partnership", "press", "general"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "organization": { "type": "string", "maxLength": 160 },
+        "eventDate": { "type": "string", "maxLength": 64 },
+        "location": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["new", "in_review", "responded", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "name", "email", "message", "status", "createdAt", "updatedAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Global website configuration, SEO defaults, currency display, and social links.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tagline": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "seoTitle": { "type": "string", "maxLength": 160 },
+        "seoDescription": { "type": "string", "maxLength": 320 },
+        "youtubeUrl": { "type": "string", "maxLength": 300 },
+        "spotifyUrl": { "type": "string", "maxLength": 300 },
+        "appleMusicUrl": { "type": "string", "maxLength": 300 },
+        "audiomackUrl": { "type": "string", "maxLength": 300 },
+        "deezerUrl": { "type": "string", "maxLength": 300 },
+        "instagramUrl": { "type": "string", "maxLength": 300 },
+        "storeComingSoonMerch": { "type": "boolean" },
+        "defaultCurrency": { "type": "string", "enum": ["KES", "USD", "GBP", "EUR"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["brandName", "tagline", "defaultCurrency", "updatedAt"]
+    },
+    "AnalyticsEvent": {
+      "title": "AnalyticsEvent",
+      "description": "First-party platform interaction event.",
+      "type": "object",
+      "properties": {
+        "eventType": { "type": "string", "enum": ["page_view", "preview_play", "add_to_cart", "checkout_start", "purchase_complete", "video_open"] },
+        "path": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventType", "path", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User account role and status record."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII record for authenticated users."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRegistry" },
+      "description": "Authoritative RBAC registry mapping UIDs to admin/staff roles."
+    },
+    "/artistProfile/{profileId}": {
+      "schema": { "$ref": "#/entities/ArtistProfile" },
+      "description": "Official EWOTON profile and biography."
+    },
+    "/releases/{releaseId}": {
+      "schema": { "$ref": "#/entities/Release" },
+      "description": "Official albums, EPs, and singles."
+    },
+    "/tracks/{trackId}": {
+      "schema": { "$ref": "#/entities/Track" },
+      "description": "Canonical track records shared across singles and albums."
+    },
+    "/collaborations/{collabId}": {
+      "schema": { "$ref": "#/entities/Collaboration" },
+      "description": "Featured collaborations separate from EWOTON solo releases."
+    },
+    "/videos/{videoId}": {
+      "schema": { "$ref": "#/entities/Video" },
+      "description": "YouTube channel videos and visual archive."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/Event" },
+      "description": "Upcoming and past concerts and tours."
+    },
+    "/gallery/{itemId}": {
+      "schema": { "$ref": "#/entities/GalleryItem" },
+      "description": "Editorial photography gallery."
+    },
+    "/journal/{postId}": {
+      "schema": { "$ref": "#/entities/JournalPost" },
+      "description": "News and editorial journal posts."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/MerchProduct" },
+      "description": "Physical merchandise products."
+    },
+    "/musicProducts/{productId}": {
+      "schema": { "$ref": "#/entities/MusicProduct" },
+      "description": "Purchasable digital music editions and bundles."
+    },
+    "/shoppingCarts/{cartId}": {
+      "schema": { "$ref": "#/entities/ShoppingCart" },
+      "description": "Authenticated user shopping carts."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Payment verification records."
+    },
+    "/purchaseEntitlements/{entitlementId}": {
+      "schema": { "$ref": "#/entities/PurchaseEntitlement" },
+      "description": "Download entitlements unlocked after verified payment."
+    },
+    "/downloadLogs/{logId}": {
+      "schema": { "$ref": "#/entities/DownloadLog" },
+      "description": "Audit logs of digital downloads."
+    },
+    "/discountCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/DiscountCode" },
+      "description": "Store discount codes."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/CustomerRecord" },
+      "description": "Customer records."
+    },
+    "/subscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/Subscriber" },
+      "description": "Newsletter mailing list."
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/Enquiry" },
+      "description": "Bookings, press, management, and partnership enquiries."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Global platform configuration."
+    },
+    "/analyticsEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/AnalyticsEvent" },
+      "description": "First-party analytics events."
+    }
+  }
+}

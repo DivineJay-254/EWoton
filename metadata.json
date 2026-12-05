@@ -1,0 +1,6 @@
+{
+  "name": "EWOTON — Official Artist Platform & Music Store",
+  "description": "Official website, discography, video archive, digital music store, and management dashboard for Kenyan singer and songwriter EWOTON.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
