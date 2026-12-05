@@ -1,6 +1,6 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import { FirebaseApp, getApps, initializeApp } from 'firebase/app';
+import { Auth, getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { doc, Firestore, getDocFromServer, getFirestore } from 'firebase/firestore';
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -32,19 +32,48 @@ const firebaseConfig: FirebaseAppletConfig = {
     import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || localConfig.firestoreDatabaseId || '',
 };
 
-if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
-  console.warn(
-    'Firebase configuration is missing. Set VITE_FIREBASE_* environment variables or provide a local firebase-applet-config.json.'
-  );
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId
+);
+
+let appInstance: FirebaseApp | null = null;
+let dbInstance: Firestore | null = null;
+let authInstance: Auth | null = null;
+
+if (isFirebaseConfigured) {
+  try {
+    appInstance = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+    dbInstance = firebaseConfig.firestoreDatabaseId
+      ? getFirestore(appInstance, firebaseConfig.firestoreDatabaseId)
+      : getFirestore(appInstance);
+    authInstance = getAuth(appInstance);
+  } catch (err) {
+    console.warn('Firebase initialization skipped:', err instanceof Error ? err.message : err);
+    appInstance = null;
+    dbInstance = null;
+    authInstance = null;
+  }
 }
 
-const app = initializeApp(firebaseConfig);
-export const db = firebaseConfig.firestoreDatabaseId
-  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-  : getFirestore(app);
-export const auth = getAuth(app);
+export const app = appInstance;
+export const db = dbInstance;
+export const auth = authInstance;
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export function requireDb(): Firestore {
+  if (!db) {
+    throw new Error('Firebase Firestore is not configured.');
+  }
+  return db;
+}
+
+export function requireAuth(): Auth {
+  if (!auth) {
+    throw new Error('Firebase Authentication is not configured.');
+  }
+  return auth;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -80,13 +109,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -99,6 +128,7 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<boolean> {
+  if (!db) return false;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
@@ -110,4 +140,6 @@ export async function testConnection(): Promise<boolean> {
   }
 }
 
-void testConnection();
+if (isFirebaseConfigured && db) {
+  void testConnection();
+}

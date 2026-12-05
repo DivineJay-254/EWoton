@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { collection, getDocs, limit, query } from 'firebase/firestore';
 import { Database, LogOut, ShieldCheck } from 'lucide-react';
-import { db } from '../../lib/firebase';
+import { db, isFirebaseConfigured } from '../../lib/firebase';
 import { usePlatform } from '../../context/PlatformContext';
 import {
   DiscountCodeRecord,
@@ -69,14 +69,15 @@ export const AdminDashboardPage: React.FC = () => {
   const [deleting, setDeleting] = useState(false);
 
   const loadProtectedAdminData = useCallback(async () => {
-    if (!isStaff) return;
+    if (!isStaff || !db) return;
+    const firestore = db;
     try {
       const [dcSnap, subSnap, enqSnap, evtSnap, admSnap] = await Promise.all([
-        getDocs(query(collection(db, 'discountCodes'), limit(50))).catch(() => null),
-        getDocs(query(collection(db, 'subscribers'), limit(100))).catch(() => null),
-        getDocs(query(collection(db, 'enquiries'), limit(100))).catch(() => null),
-        getDocs(query(collection(db, 'analyticsEvents'), limit(100))).catch(() => null),
-        getDocs(query(collection(db, 'admins'), limit(50))).catch(() => null),
+        getDocs(query(collection(firestore, 'discountCodes'), limit(50))).catch(() => null),
+        getDocs(query(collection(firestore, 'subscribers'), limit(100))).catch(() => null),
+        getDocs(query(collection(firestore, 'enquiries'), limit(100))).catch(() => null),
+        getDocs(query(collection(firestore, 'analyticsEvents'), limit(100))).catch(() => null),
+        getDocs(query(collection(firestore, 'admins'), limit(50))).catch(() => null),
       ]);
 
       if (dcSnap) {
@@ -128,6 +129,26 @@ export const AdminDashboardPage: React.FC = () => {
     return (
       <div className="min-h-[70vh] flex items-center justify-center text-sm text-[#F1EEE8]/65">
         Verifying session...
+      </div>
+    );
+  }
+
+  if (!isFirebaseConfigured) {
+    return (
+      <div className="max-w-lg mx-auto px-6 py-28">
+        <div className="border border-[#57504A]/40 bg-[#171717] p-10 space-y-6">
+          <p className="text-xs uppercase tracking-[0.24em] text-[#A88B62]">Configuration Needed</p>
+          <h1 className="font-serif text-3xl text-[#F1EEE8]">Firebase Setup Not Loaded</h1>
+          <p className="text-sm text-[#F1EEE8]/70 leading-relaxed">
+            The public website is active, but the management portal requires Firebase environment variables (<code className="font-mono text-xs text-[#A88B62]">VITE_FIREBASE_*</code>) or a local <code className="font-mono text-xs text-[#A88B62]">firebase-applet-config.json</code> file.
+          </p>
+          <Link
+            to="/"
+            className="inline-block px-5 py-2.5 bg-[#A88B62] text-[#090909] text-xs uppercase tracking-[0.18em] font-semibold"
+          >
+            Return to Public Website
+          </Link>
+        </div>
       </div>
     );
   }

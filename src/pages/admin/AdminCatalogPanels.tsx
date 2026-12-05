@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Plus, RefreshCw, Search, Trash2, Upload, Youtube } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import { auth, handleFirestoreError, OperationType, requireDb } from '../../lib/firebase';
 import {
   ArtistProfile,
   CollaborationRecord,
@@ -140,7 +140,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await setDoc(doc(db, 'artistProfile', profileForm.id || 'main'), {
+      await setDoc(doc(requireDb(), 'artistProfile', profileForm.id || 'main'), {
         name: profileForm.name,
         country: profileForm.country,
         tagline: profileForm.tagline,
@@ -167,7 +167,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
     const id = editingReleaseId || slugify(relTitle);
     const existing = releases.find((r) => r.id === id);
     try {
-      await setDoc(doc(db, 'releases', id), {
+      await setDoc(doc(requireDb(), 'releases', id), {
         slug: id,
         title: relTitle.trim(),
         releaseType: relType,
@@ -202,7 +202,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
     e.preventDefault();
     const id = slugify(trTitle);
     try {
-      await setDoc(doc(db, 'tracks', id), {
+      await setDoc(doc(requireDb(), 'tracks', id), {
         slug: id,
         title: trTitle.trim(),
         featuredArtists: trFeatured.trim(),
@@ -229,7 +229,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
     e.preventDefault();
     const id = `collab-${slugify(colTitle)}`;
     try {
-      await setDoc(doc(db, 'collaborations', id), {
+      await setDoc(doc(requireDb(), 'collaborations', id), {
         title: colTitle.trim(),
         primaryArtist: colPrimary.trim(),
         creditLine: colCredit.trim() || `${colPrimary.trim()} feat. Ewoton`,
@@ -286,7 +286,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
     if (!yid || !title) return;
     const id = `vid-${slugify(yid)}`;
     try {
-      await setDoc(doc(db, 'videos', id), {
+      await setDoc(doc(requireDb(), 'videos', id), {
         youtubeVideoId: yid,
         title,
         category: vidCat,
@@ -316,7 +316,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
     e.preventDefault();
     const id = `evt-${slugify(`${evTitle}-${evDate}`)}`;
     try {
-      await setDoc(doc(db, 'events', id), {
+      await setDoc(doc(requireDb(), 'events', id), {
         title: evTitle.trim(),
         date: evDate.trim(),
         venue: evVenue.trim(),
@@ -344,7 +344,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
   const handleMediaFileUpload = async (file: File) => {
     setUploadingMedia(true);
     try {
-      const token = await auth.currentUser?.getIdToken();
+      const token = await auth?.currentUser?.getIdToken();
       const base64Data = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
@@ -379,7 +379,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
     e.preventDefault();
     const id = `gal-${slugify(galTitle)}`;
     try {
-      await setDoc(doc(db, 'gallery', id), {
+      await setDoc(doc(requireDb(), 'gallery', id), {
         title: galTitle.trim(),
         category: galCat,
         imageUrl: galUrl.trim(),
@@ -405,7 +405,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
     e.preventDefault();
     const id = slugify(jTitle);
     try {
-      await setDoc(doc(db, 'journal', id), {
+      await setDoc(doc(requireDb(), 'journal', id), {
         slug: id,
         title: jTitle.trim(),
         category: jCat,
@@ -709,7 +709,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
                               type="button"
                               onClick={() =>
                                 onConfirmDelete(r.title, async () => {
-                                  await deleteDoc(doc(db, 'releases', r.id));
+                                  await deleteDoc(doc(requireDb(), 'releases', r.id));
                                   await onReload();
                                 })
                               }
@@ -844,7 +844,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
                           type="button"
                           onClick={() =>
                             onConfirmDelete(tr.title, async () => {
-                              await deleteDoc(doc(db, 'tracks', tr.id));
+                              await deleteDoc(doc(requireDb(), 'tracks', tr.id));
                               await onReload();
                             })
                           }
@@ -934,7 +934,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
                     type="button"
                     onClick={() =>
                       onConfirmDelete(c.title, async () => {
-                        await deleteDoc(doc(db, 'collaborations', c.id));
+                        await deleteDoc(doc(requireDb(), 'collaborations', c.id));
                         await onReload();
                       })
                     }
@@ -1075,7 +1075,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
                       type="button"
                       onClick={() =>
                         onConfirmDelete(v.title, async () => {
-                          await deleteDoc(doc(db, 'videos', v.id));
+                          await deleteDoc(doc(requireDb(), 'videos', v.id));
                           await onReload();
                         })
                       }
@@ -1128,7 +1128,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
                     <p className="text-xs text-[#F1EEE8]/55">{ev.venue} · {ev.city}, {ev.country} · {ev.eventPhase} · {ev.status}</p>
                   </div>
                   {canManageOps && (
-                    <button type="button" onClick={() => onConfirmDelete(ev.title, async () => { await deleteDoc(doc(db, 'events', ev.id)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
+                    <button type="button" onClick={() => onConfirmDelete(ev.title, async () => { await deleteDoc(doc(requireDb(), 'events', ev.id)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
                       <Trash2 className="w-4 h-4" />
                     </button>
                   )}
@@ -1193,7 +1193,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
                 <div className="flex items-center justify-between">
                   <p className="text-sm text-[#F1EEE8] truncate">{g.title}</p>
                   {canEditCatalog && (
-                    <button type="button" onClick={() => onConfirmDelete(g.title, async () => { await deleteDoc(doc(db, 'gallery', g.id)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
+                    <button type="button" onClick={() => onConfirmDelete(g.title, async () => { await deleteDoc(doc(requireDb(), 'gallery', g.id)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
@@ -1244,7 +1244,7 @@ export const AdminCatalogPanels: React.FC<CatalogPanelsProps> = ({
                   <p className="text-xs text-[#F1EEE8]/55">{p.category} · {p.publishedDate} · {p.status}</p>
                 </div>
                 {canEditCatalog && (
-                  <button type="button" onClick={() => onConfirmDelete(p.title, async () => { await deleteDoc(doc(db, 'journal', p.id)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
+                  <button type="button" onClick={() => onConfirmDelete(p.title, async () => { await deleteDoc(doc(requireDb(), 'journal', p.id)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 )}

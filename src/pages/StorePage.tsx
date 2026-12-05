@@ -106,6 +106,10 @@ export const StorePage: React.FC = () => {
   const handleApplyDiscount = async () => {
     const code = discountInput.trim().toUpperCase();
     if (!code) return;
+    if (!db) {
+      setDiscountMsg('Discount code lookup requires Firebase configuration.');
+      return;
+    }
     setDiscountMsg(null);
     try {
       const snap = await getDoc(doc(db, 'discountCodes', code));
@@ -166,8 +170,9 @@ export const StorePage: React.FC = () => {
       }
 
       // Mirror pending order in Firestore for authenticated tracking when signed in
-      try {
-        await setDoc(doc(db, 'orders', data.orderCode), {
+      if (db) {
+        try {
+          await setDoc(doc(db, 'orders', data.orderCode), {
           orderCode: data.orderCode,
           customerEmail: customerEmail.trim().toLowerCase(),
           customerName: customerName.trim(),
@@ -188,8 +193,9 @@ export const StorePage: React.FC = () => {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-      } catch {
-        // Guest order already stored securely on server ledger
+        } catch {
+          // Guest order already stored securely on server ledger
+        }
       }
 
       if (data.checkoutUrl) {

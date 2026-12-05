@@ -50,6 +50,11 @@ export const ContactPage: React.FC = () => {
       return;
     }
 
+    if (!db) {
+      setErrorMsg('Enquiry delivery requires Firebase configuration. Please configure environment variables.');
+      return;
+    }
+
     setSubmitting(true);
     setErrorMsg(null);
     const id = `enq_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;

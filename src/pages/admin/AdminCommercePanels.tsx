@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { Download, RefreshCw, Shield, Trash2, Upload } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import { auth, handleFirestoreError, OperationType, requireDb } from '../../lib/firebase';
 import {
   CurrencyCode,
   DiscountCodeRecord,
@@ -115,7 +115,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
 
   const fetchCommerceSummary = async () => {
     try {
-      const token = await auth.currentUser?.getIdToken();
+      const token = await auth?.currentUser?.getIdToken();
       if (!token) return;
       const resp = await fetch('/api/admin/commerce-summary', {
         headers: { Authorization: `Bearer ${token}` },
@@ -139,7 +139,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
       `mp-${mpTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}`;
     const existing = musicProducts.find((m) => m.id === id);
     try {
-      await setDoc(doc(db, 'musicProducts', id), {
+      await setDoc(doc(requireDb(), 'musicProducts', id), {
         releaseId: existing?.releaseId || '',
         title: mpTitle.trim(),
         editionType: mpEdition,
@@ -173,7 +173,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
   const handleUploadMasterAudio = async (file: File) => {
     setUploadingAudio(true);
     try {
-      const token = await auth.currentUser?.getIdToken();
+      const token = await auth?.currentUser?.getIdToken();
       const base64Data = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
@@ -208,7 +208,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
     const code = dcCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     if (code.length < 2) return;
     try {
-      await setDoc(doc(db, 'discountCodes', code), {
+      await setDoc(doc(requireDb(), 'discountCodes', code), {
         code,
         percentOff: Number(dcPct),
         active: true,
@@ -228,7 +228,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
     e.preventDefault();
     const id = `merch-${merchTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}`;
     try {
-      await setDoc(doc(db, 'products', id), {
+      await setDoc(doc(requireDb(), 'products', id), {
         title: merchTitle.trim(),
         description: merchDesc.trim(),
         priceKes: Number(merchPrice),
@@ -249,7 +249,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
 
   const handleRefundOrder = async (orderCode: string) => {
     try {
-      const token = await auth.currentUser?.getIdToken();
+      const token = await auth?.currentUser?.getIdToken();
       const resp = await fetch('/api/admin/refund', {
         method: 'POST',
         headers: {
@@ -268,7 +268,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
   };
 
   const handleExportOrdersCsv = async () => {
-    const token = await auth.currentUser?.getIdToken();
+    const token = await auth?.currentUser?.getIdToken();
     const resp = await fetch('/api/admin/orders/export', {
       headers: { Authorization: `Bearer ${token || ''}` },
     });
@@ -285,7 +285,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await setDoc(doc(db, 'siteSettings', 'public'), {
+      await setDoc(doc(requireDb(), 'siteSettings', 'public'), {
         ...settingsForm,
         updatedAt: serverTimestamp(),
       });
@@ -302,11 +302,11 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
     const email = roleEmail.trim().toLowerCase();
     if (!uid || !email || roleName === 'customer') return;
     try {
-      await setDoc(doc(db, 'admins', uid), {
+      await setDoc(doc(requireDb(), 'admins', uid), {
         uid,
         email,
         role: roleName,
-        assignedBy: auth.currentUser?.email || 'super_admin',
+        assignedBy: auth?.currentUser?.email || 'super_admin',
         createdAt: serverTimestamp(),
       });
       setRoleUid('');
@@ -605,7 +605,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onConfirmDelete(mp.title, async () => { await deleteDoc(doc(db, 'musicProducts', mp.id)); await onReload(); })}
+                            onClick={() => onConfirmDelete(mp.title, async () => { await deleteDoc(doc(requireDb(), 'musicProducts', mp.id)); await onReload(); })}
                             className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]"
                           >
                             <Trash2 className="w-3.5 h-3.5 inline" />
@@ -636,7 +636,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
                 <div key={dc.id} className="border border-[#57504A]/40 bg-[#171717] px-4 py-2 flex items-center gap-4 text-xs font-mono">
                   <span className="text-[#A88B62]">{dc.code} ({dc.percentOff}% off)</span>
                   {canManageOps && (
-                    <button type="button" onClick={() => onConfirmDelete(dc.code, async () => { await deleteDoc(doc(db, 'discountCodes', dc.id)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
+                    <button type="button" onClick={() => onConfirmDelete(dc.code, async () => { await deleteDoc(doc(requireDb(), 'discountCodes', dc.id)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
@@ -675,7 +675,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
                     <p className="text-xs font-mono text-[#F1EEE8]/60">KSh {m.priceKes} · Stock: {m.stockCount}</p>
                   </div>
                   {canManageOps && (
-                    <button type="button" onClick={() => onConfirmDelete(m.title, async () => { await deleteDoc(doc(db, 'products', m.id)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
+                    <button type="button" onClick={() => onConfirmDelete(m.title, async () => { await deleteDoc(doc(requireDb(), 'products', m.id)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
                       <Trash2 className="w-4 h-4" />
                     </button>
                   )}
@@ -788,7 +788,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
                       <td className="p-4 text-xs uppercase text-[#A88B62]">{s.status}</td>
                       <td className="p-4 text-right">
                         {isSuperAdmin && (
-                          <button type="button" onClick={() => onConfirmDelete(s.email, async () => { await deleteDoc(doc(db, 'subscribers', s.id)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
+                          <button type="button" onClick={() => onConfirmDelete(s.email, async () => { await deleteDoc(doc(requireDb(), 'subscribers', s.id)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
@@ -829,7 +829,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
                       <select
                         value={enq.status}
                         onChange={async (e) => {
-                          await updateDoc(doc(db, 'enquiries', enq.id), {
+                          await updateDoc(doc(requireDb(), 'enquiries', enq.id), {
                             status: e.target.value,
                             updatedAt: serverTimestamp(),
                           });
@@ -940,7 +940,7 @@ export const AdminCommercePanels: React.FC<CommercePanelsProps> = ({
                   </div>
                 </div>
                 {isSuperAdmin && (
-                  <button type="button" onClick={() => onConfirmDelete(st.email, async () => { await deleteDoc(doc(db, 'admins', st.uid)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
+                  <button type="button" onClick={() => onConfirmDelete(st.email, async () => { await deleteDoc(doc(requireDb(), 'admins', st.uid)); await onReload(); })} className="text-[#F1EEE8]/50 hover:text-[#F1EEE8]">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 )}

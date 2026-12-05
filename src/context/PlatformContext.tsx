@@ -22,6 +22,8 @@ import {
   googleProvider,
   handleFirestoreError,
   OperationType,
+  requireAuth,
+  requireDb,
 } from '../lib/firebase';
 import {
   ArtistProfile,
@@ -141,6 +143,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Monitor Firebase Auth & resolve RBAC role
   useEffect(() => {
+    if (!auth) {
+      setUser(null);
+      setStaffRole('customer');
+      setAuthReady(true);
+      return;
+    }
+
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       if (!currentUser) {
@@ -152,7 +161,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       try {
         if (currentUser.email === BOOTSTRAP_ADMIN_EMAIL && currentUser.emailVerified) {
           setStaffRole('super_admin');
-        } else {
+        } else if (db) {
           const adminDoc = await getDoc(doc(db, 'admins', currentUser.uid));
           if (adminDoc.exists()) {
             const role = adminDoc.data().role as StaffRole;
@@ -160,6 +169,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           } else {
             setStaffRole('customer');
           }
+        } else {
+          setStaffRole('customer');
         }
       } catch {
         setStaffRole(
@@ -175,6 +186,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const refreshCatalog = useCallback(async () => {
+    if (!db) {
+      setCatalogLoading(false);
+      return;
+    }
+    const firestore = db;
     setCatalogLoading(true);
     try {
       const [
@@ -190,17 +206,17 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         musicProductsSnap,
         merchSnap,
       ] = await Promise.all([
-        getDoc(doc(db, 'siteSettings', 'public')).catch(() => null),
-        getDocs(query(collection(db, 'artistProfile'), where('status', '==', 'published'), limit(5))).catch(() => null),
-        getDocs(query(collection(db, 'releases'), where('status', '==', 'published'), limit(50))).catch(() => null),
-        getDocs(query(collection(db, 'tracks'), where('status', '==', 'published'), limit(50))).catch(() => null),
-        getDocs(query(collection(db, 'collaborations'), where('status', '==', 'published'), limit(50))).catch(() => null),
-        getDocs(query(collection(db, 'videos'), where('status', '==', 'published'), limit(50))).catch(() => null),
-        getDocs(query(collection(db, 'events'), where('status', '==', 'published'), limit(50))).catch(() => null),
-        getDocs(query(collection(db, 'gallery'), where('status', '==', 'published'), limit(50))).catch(() => null),
-        getDocs(query(collection(db, 'journal'), where('status', '==', 'published'), limit(50))).catch(() => null),
-        getDocs(query(collection(db, 'musicProducts'), where('status', '==', 'published'), limit(50))).catch(() => null),
-        getDocs(query(collection(db, 'products'), where('status', '==', 'published'), limit(50))).catch(() => null),
+        getDoc(doc(firestore, 'siteSettings', 'public')).catch(() => null),
+        getDocs(query(collection(firestore, 'artistProfile'), where('status', '==', 'published'), limit(5))).catch(() => null),
+        getDocs(query(collection(firestore, 'releases'), where('status', '==', 'published'), limit(50))).catch(() => null),
+        getDocs(query(collection(firestore, 'tracks'), where('status', '==', 'published'), limit(50))).catch(() => null),
+        getDocs(query(collection(firestore, 'collaborations'), where('status', '==', 'published'), limit(50))).catch(() => null),
+        getDocs(query(collection(firestore, 'videos'), where('status', '==', 'published'), limit(50))).catch(() => null),
+        getDocs(query(collection(firestore, 'events'), where('status', '==', 'published'), limit(50))).catch(() => null),
+        getDocs(query(collection(firestore, 'gallery'), where('status', '==', 'published'), limit(50))).catch(() => null),
+        getDocs(query(collection(firestore, 'journal'), where('status', '==', 'published'), limit(50))).catch(() => null),
+        getDocs(query(collection(firestore, 'musicProducts'), where('status', '==', 'published'), limit(50))).catch(() => null),
+        getDocs(query(collection(firestore, 'products'), where('status', '==', 'published'), limit(50))).catch(() => null),
       ]);
 
       if (settingsSnap && settingsSnap.exists()) {
@@ -257,15 +273,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [refreshCatalog]);
 
   const seedInitialCatalogToFirestore = useCallback(async () => {
+    const firestore = requireDb();
     let seededCount = 0;
     try {
-      await setDoc(doc(db, 'siteSettings', 'public'), {
+      await setDoc(doc(firestore, 'siteSettings', 'public'), {
         ...INITIAL_SITE_SETTINGS,
         updatedAt: serverTimestamp(),
       });
       seededCount++;
 
-      await setDoc(doc(db, 'artistProfile', INITIAL_ARTIST_PROFILE.id), {
+      await setDoc(doc(firestore, 'artistProfile', INITIAL_ARTIST_PROFILE.id), {
         name: INITIAL_ARTIST_PROFILE.name,
         country: INITIAL_ARTIST_PROFILE.country,
         tagline: INITIAL_ARTIST_PROFILE.tagline,
@@ -283,7 +300,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       for (const rel of INITIAL_RELEASES) {
         const { id, ...rest } = rel;
-        await setDoc(doc(db, 'releases', id), {
+        await setDoc(doc(firestore, 'releases', id), {
           ...rest,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -293,7 +310,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       for (const tr of INITIAL_TRACKS) {
         const { id, ...rest } = tr;
-        await setDoc(doc(db, 'tracks', id), {
+        await setDoc(doc(firestore, 'tracks', id), {
           ...rest,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -303,7 +320,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       for (const col of INITIAL_COLLABORATIONS) {
         const { id, ...rest } = col;
-        await setDoc(doc(db, 'collaborations', id), {
+        await setDoc(doc(firestore, 'collaborations', id), {
           ...rest,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -313,7 +330,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       for (const vid of INITIAL_VIDEOS) {
         const { id, ...rest } = vid;
-        await setDoc(doc(db, 'videos', id), {
+        await setDoc(doc(firestore, 'videos', id), {
           ...rest,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -323,7 +340,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       for (const item of INITIAL_GALLERY) {
         const { id, ...rest } = item;
-        await setDoc(doc(db, 'gallery', id), {
+        await setDoc(doc(firestore, 'gallery', id), {
           ...rest,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -333,7 +350,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       for (const post of INITIAL_JOURNAL) {
         const { id, ...rest } = post;
-        await setDoc(doc(db, 'journal', id), {
+        await setDoc(doc(firestore, 'journal', id), {
           ...rest,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -343,7 +360,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       for (const prod of INITIAL_MUSIC_PRODUCTS) {
         const { id, ...rest } = prod;
-        await setDoc(doc(db, 'musicProducts', id), {
+        await setDoc(doc(firestore, 'musicProducts', id), {
           ...rest,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -359,9 +376,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [refreshCatalog]);
 
   const signInWithGoogle = useCallback(async () => {
-    const cred = await signInWithPopup(auth, googleProvider);
+    const firebaseAuth = requireAuth();
+    const cred = await signInWithPopup(firebaseAuth, googleProvider);
     const signedUser = cred.user;
-    if (signedUser) {
+    if (signedUser && db) {
       try {
         const userRef = doc(db, 'users', signedUser.uid);
         const snap = await getDoc(userRef);
@@ -389,7 +407,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const signOutUser = useCallback(async () => {
-    await signOut(auth);
+    if (auth) {
+      await signOut(auth);
+    }
   }, []);
 
   const formatPrice = useCallback(
@@ -409,6 +429,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       path: string,
       itemId?: string
     ) => {
+      if (!db) return;
       const id = `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const payload: Record<string, unknown> = {
         eventType,

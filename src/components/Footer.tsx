@@ -26,6 +26,11 @@ export const Footer: React.FC = () => {
       return;
     }
 
+    if (!db) {
+      setStatusMessage('Mailing list persistence requires Firebase environment configuration.');
+      return;
+    }
+
     setSubmitting(true);
     setStatusMessage(null);
     const subId = cleanEmail.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 120);
